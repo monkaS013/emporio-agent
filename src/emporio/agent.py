@@ -1,0 +1,110 @@
+"""Tool-calling agent loop with persistent conversation history."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .prompts import build_system_prompt
+from .tools import ToolBox
+
+MAX_STEPS = 8          # tool rounds per customer message
+MAX_HISTORY = 40       # messages kept (older ones are dropped, oldest first)
+SESSIONS_DIR = Path(__file__).resolve().parents[2] / ".sessions"
+FALLBACK_REPLY = ("Desculpe, tive um problema para consultar o sistema agora. "
+                  "Pode tentar de novo em instantes? Se preferir, a equipe atende no (67) 3341-4444.")
+
+
+@dataclass
+class ToolTrace:
+    name: str
+    arguments: dict
+    result: dict
+
+
+@dataclass
+class Turn:
+    reply: str
+    tools: list[ToolTrace] = field(default_factory=list)
+    model: str | None = None
+
+
+def _to_dict(message) -> dict:
+    """Assistant message -> dict we can send back. Keeps provider extras such as
+    Gemini's thought signatures on tool calls, which multi-step calls require."""
+    data = message.model_dump(exclude_none=True) if hasattr(message, "model_dump") else dict(message)
+    data["role"] = "assistant"
+    return data
+
+
+class Agent:
+    def __init__(self, llm, toolbox: ToolBox | None = None, session_id: str | None = None,
+                 sessions_dir: Path = SESSIONS_DIR):
+        self.llm = llm
+        self.toolbox = toolbox or ToolBox()
+        self.session_id = session_id
+        self.sessions_dir = sessions_dir
+        self.history: list[dict] = self._load()
+
+    # --- persistence -----------------------------------------------------
+    @property
+    def _path(self) -> Path | None:
+        return self.sessions_dir / f"{self.session_id}.json" if self.session_id else None
+
+    def _load(self) -> list[dict]:
+        if self._path and self._path.exists():
+            return json.loads(self._path.read_text(encoding="utf-8"))
+        return []
+
+    def _save(self) -> None:
+        if self._path:
+            self.sessions_dir.mkdir(parents=True, exist_ok=True)
+            self._path.write_text(json.dumps(self.history, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def _trimmed_history(self) -> list[dict]:
+        hist = self.history[-MAX_HISTORY:]
+        # never start in the middle of a tool exchange
+        while hist and hist[0].get("role") != "user":
+            hist = hist[1:]
+        return hist
+
+    # --- main loop -------------------------------------------------------
+    def ask(self, user_message: str) -> Turn:
+        self.history.append({"role": "user", "content": user_message})
+        turn = Turn(reply="")
+        try:
+            for _ in range(MAX_STEPS):
+                messages = [{"role": "system", "content": build_system_prompt()}, *self._trimmed_history()]
+                msg = self.llm.complete(messages, self.toolbox.schemas)
+                turn.model = getattr(self.llm, "last_model", None)
+                self.history.append(_to_dict(msg))
+                calls = msg.tool_calls or []
+                if not calls:
+                    turn.reply = (msg.content or "").strip()
+                    break
+                for call in calls:
+                    result = self.toolbox.call(call.function.name, call.function.arguments)
+                    try:
+                        args = json.loads(call.function.arguments or "{}")
+                    except json.JSONDecodeError:
+                        args = {"_raw": call.function.arguments}
+                    turn.tools.append(ToolTrace(call.function.name, args, result))
+                    self.history.append({
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "name": call.function.name,
+                        "content": json.dumps(result, ensure_ascii=False),
+                    })
+            else:
+                turn.reply = FALLBACK_REPLY
+        except Exception:  # provider down, quota exhausted...: never crash on the customer
+            turn.reply = FALLBACK_REPLY
+            self.history.append({"role": "assistant", "content": FALLBACK_REPLY})
+            self._save()
+            raise
+        if not turn.reply:
+            turn.reply = FALLBACK_REPLY
+            self.history.append({"role": "assistant", "content": FALLBACK_REPLY})
+        self._save()
+        return turn
