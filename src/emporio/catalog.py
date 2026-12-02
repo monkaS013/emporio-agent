@@ -358,30 +358,30 @@ class Catalog:
 
     # --- orders ----------------------------------------------------------
     def customer_matches(self, customer: Customer, contact: str) -> bool:
+        """Exact match on e-mail, or on the full phone with area code (DDD)."""
         contact = (contact or "").strip()
         if "@" in contact:
             return normalize(contact) == normalize(customer.email)
-        d = digits(contact)
-        return len(d) >= 8 and digits(customer.phone).endswith(d[-9:] if len(d) >= 9 else d)
+        return _phone_key(contact) is not None and _phone_key(contact) == _phone_key(customer.phone)
+
+    # One message for every failure, so the response never reveals whether an
+    # order number or a contact exists in the database.
+    _VERIFY_FAILED = {"found": False, "verification_failed": True,
+                      "note": "Não encontrei pedido com esses dados. Confira o número do pedido e "
+                              "o telefone (com DDD) ou e-mail usados na compra."}
 
     def lookup_orders(self, contact: str, order_id: int | None, today: date) -> dict:
         """Orders visible to whoever proves the phone or e-mail on file (LGPD)."""
         if order_id is not None:
             order = self.orders.get(int(order_id))
-            if order is None:
-                return {"found": False, "note": f"Não existe pedido nº {order_id}."}
-            customer = self.customers.get(order.customer_id)
+            customer = self.customers.get(order.customer_id) if order else None
             if customer is None or not self.customer_matches(customer, contact):
-                # Same answer whether the order exists or not for this contact:
-                # do not confirm that someone else's order exists.
-                return {"found": False, "verification_failed": True,
-                        "note": "O telefone/e-mail informado não confere com o cadastro do pedido."}
+                return dict(self._VERIFY_FAILED)
             return {"found": True, "customer_first_name": customer.name.split()[0],
                     "orders": [self._order_view(order, today)]}
         matches = [c for c in self.customers.values() if self.customer_matches(c, contact)]
-        if not matches:
-            return {"found": False, "verification_failed": True,
-                    "note": "Nenhum cadastro com esse telefone/e-mail."}
+        if len(matches) != 1:  # none, or ambiguous: never guess whose orders to show
+            return dict(self._VERIFY_FAILED)
         customer = matches[0]
         orders = sorted((o for o in self.orders.values() if o.customer_id == customer.id),
                         key=lambda o: o.order_date, reverse=True)
@@ -409,6 +409,14 @@ class Catalog:
             view["notes"] = order.notes
         view["return_and_warranty"] = return_eligibility(order, today)
         return view
+
+
+def _phone_key(phone: str) -> str | None:
+    """DDD + number, without country code. None if it is not a full BR phone."""
+    d = digits(phone)
+    if d.startswith("55") and len(d) in (12, 13):
+        d = d[2:]
+    return d if len(d) in (10, 11) else None
 
 
 def return_eligibility(order: Order, today: date) -> dict:

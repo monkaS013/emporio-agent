@@ -104,6 +104,21 @@ def test_order_requires_matching_contact(cat):
     assert "orders" not in res
 
 
+def test_failure_message_does_not_reveal_if_order_exists(cat):
+    """@spec:AC-07 no enumeration oracle: missing order == wrong contact."""
+    missing = cat.lookup_orders("(67) 90000-0000", 999, date(2026, 12, 2))
+    wrong = cat.lookup_orders("(67) 90000-0000", 1, date(2026, 12, 2))
+    assert missing == wrong
+
+
+def test_partial_phone_is_rejected(cat):
+    c = cat.customers[cat.orders[8].customer_id]
+    last8 = "".join(ch for ch in c.phone if ch.isdigit())[-8:]
+    assert cat.lookup_orders(last8, 8, date(2026, 2, 20))["found"] is False
+    with_country = "+55 " + c.phone
+    assert cat.lookup_orders(with_country, 8, date(2026, 2, 20))["found"] is True
+
+
 def test_order_lookup_by_phone_and_email(cat):
     c = cat.customers[cat.orders[8].customer_id]
     by_phone = cat.lookup_orders(c.phone, 8, date(2026, 2, 20))
