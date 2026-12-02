@@ -114,6 +114,8 @@ class Agent:
                         continue
                     if bad:
                         reply = UNGROUNDED_REPLY_EN if looks_english(user_message) else UNGROUNDED_REPLY
+                    elif promised:
+                        reply = FALLBACK_REPLY  # still promising a lookup it never made
                     self.history.append({"role": "assistant", "content": reply})
                     turn.reply = reply
                     break

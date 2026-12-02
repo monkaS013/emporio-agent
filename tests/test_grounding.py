@@ -4,8 +4,8 @@ tools and invented three ukuleles with prices."""
 
 import json
 
-from emporio.agent import INTERNAL, UNGROUNDED_REPLY, UNGROUNDED_REPLY_EN, Agent
-from emporio.grounding import prices_in_reply, ungrounded_prices
+from emporio.agent import FALLBACK_REPLY, INTERNAL, UNGROUNDED_REPLY, UNGROUNDED_REPLY_EN, Agent
+from emporio.grounding import prices_in_reply, promises_lookup, ungrounded_prices
 from emporio.tools import ToolBox
 from test_agent import FakeLLM, msg, tool_call
 
@@ -100,6 +100,27 @@ def test_promised_lookup_without_tool_is_sent_back(tmp_path):
     assert turn.reply == "O Taylor 214ce sai por R$ 7.499,00."
     assert turn.grounding_retries == 1
     assert "consult" in llm.seen[1][-1]["content"].lower()
+
+
+def test_repeated_promise_gets_fallback(tmp_path):
+    """Regression (review 3): a second promise with no tool reached the customer."""
+    llm = FakeLLM([msg("Vou dar uma olhada."), msg("Vou dar uma olhada de novo.")])
+    turn = Agent(llm, ToolBox(runtime_dir=tmp_path)).ask("tem violão?")
+    assert turn.reply == FALLBACK_REPLY
+
+
+def test_promise_detector_ignores_figures_of_speech():
+    assert not promises_lookup("Vou procurar te ajudar da melhor forma! Qual instrumento?")
+    assert promises_lookup("Deixa eu verificar no sistema.")
+    assert promises_lookup("Vou consultar o estoque.")
+
+
+def test_sum_of_two_quoted_prices_is_grounded():
+    """Regression (review 3): 'os dois saem R$ 2.598' was rejected."""
+    h = [{"role": "user", "content": "quanto fica o crafter e o shelby juntos?"},
+         {"role": "tool", "content": json.dumps({"price_brl": 2399.0})},
+         {"role": "tool", "content": json.dumps({"price_brl": 199.0})}]
+    assert ungrounded_prices("Os dois saem R$ 2.598,00.", h) == set()
 
 
 def test_promise_after_tool_call_is_fine(tmp_path):

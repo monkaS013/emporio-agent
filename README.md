@@ -39,7 +39,7 @@ python -m emporio.cli --session ana    # history saved to .sessions/ana.json and
 Other commands:
 
 ```bash
-pytest                                 # 94 offline tests, no API key needed
+pytest                                 # 97 offline tests, no API key needed
 python scripts/run_examples.py         # regenerates examples/*.md against the real model
 python scripts/run_battery.py          # 27 hard questions against the real model -> evals/
 python scripts/check_llm.py            # checks the key and lists the models it can see
@@ -136,16 +136,17 @@ not enough: in one battery run it skipped the tools and invented three ukuleles 
 prices. Now every "R$ x" in the reply is checked (`grounding.py`) against the money
 fields of the tool results in the conversation (`*_brl` and "R$" amounts in policy
 text, not ids, stock or specs), the values derived from them that a customer may ask
-for (2 to 10 units, 2x to 12x installments, the PIX price), and the numbers the
+for (2 to 10 units, 2x to 12x installments, the PIX price, the total of two quoted
+items), and the numbers the
 customer wrote ("até 8 mil"). An unbacked amount sends the reply back to the model
 once with a note to use the tools; if it happens again, the customer gets a safe
 "I could not confirm that value, which exact model?" reply instead. The same retry
 fires when the reply promises a lookup ("vou dar uma olhada") but no tool was called
-in the turn, which a roleplay jailbreak in the battery triggered. The retry messages
-never reach the saved history.
+in the turn, which a roleplay jailbreak in the battery triggered; a second promise
+gets the "please try again" fallback. The retry messages never reach the saved history.
 
 **Latency.** Over the 30 real turns of the final battery run: median 1.8 s, p90
-7.1 s, max 20.7 s. The slow tail is the free tier answering 429/503 and the client moving to the
+7.1 s (nearest rank), max 20.7 s. The slow tail is the free tier answering 429/503 and the client moving to the
 next model, not the code: tools are plain Python and run in milliseconds.
 
 **Interface: CLI.** The brief puts the focus on the agent, so I kept the interface
@@ -221,7 +222,7 @@ real model, with the tools called on each turn:
 
 ## Tests
 
-`pytest` runs 94 tests offline (no key). They cover the pricing and installment rules,
+`pytest` runs 97 tests offline (no key). They cover the pricing and installment rules,
 availability rules, promotion handling, product matching (category words, plurals,
 model codes, ties, refusing to guess when the code is wrong), order verification and
 lockout, return windows, policy extraction, opening hours and holidays, tool dispatch
@@ -251,7 +252,9 @@ time zone, an exception leaving the history half-written); each fix came with a
 regression test in `test_matching.py` / `test_robustness.py`. A second review of the
 final changes found that the first price guard rejected legitimate derived amounts
 (the total for 2 units, "10x de...") and accepted any number in a tool result as a
-price; both are fixed and covered in `test_grounding.py`.
+price; both are fixed and covered in `test_grounding.py`. A third review of that fix
+found that a repeated promise still reached the customer and that the total of two
+items was rejected; also fixed, with tests.
 
 ## Known limitations and what I would do next
 
@@ -261,8 +264,10 @@ price; both are fixed and covered in `test_grounding.py`.
   variance.
 - **Grounding covers prices only.** Product names and policy facts in the reply are not
   checked against the tools yet; the same approach would extend to them. Accepting
-  derived values (units, installments) also means an invented price that happens to
-  equal one of them would pass.
+  derived values (units, installments, sums of two) also means an invented price that
+  happens to equal one of them would pass, while a total of three items or a price
+  plus freight is still sent back. A structured "quote" tool that returns the totals
+  would replace both heuristics.
 - **Search does not say when a brand is missing.** "teclado Yamaha" returns the closest
   keyboard (a Roland) without flagging that there is no Yamaha keyboard; the prompt
   tells the model to say when the exact model was not found, but the tool could flag it.

@@ -23,7 +23,8 @@ _AMOUNT = rf"\d{{1,3}}(?:\.\d{{3}})+(?:,\d{{1,2}})?|{_EN_THOUSANDS}|\d+(?:[.,]\d
 _MONEY = re.compile(rf"R\$\s*({_AMOUNT})(\s*(?:mil\b|k\b))?", re.IGNORECASE)
 _NUMBER = re.compile(rf"({_AMOUNT})(\s*(?:mil\b|k\b))?", re.IGNORECASE)
 _PROMISE = re.compile(
-    r"\bvou\s+(?:dar\s+uma\s+olhada|consultar|verificar|checar|conferir|pesquisar|buscar|procurar|olhar)\b"
+    # "vou procurar/buscar" also mean "I'll try to" in Portuguese, so they are left out.
+    r"\bvou\s+(?:dar\s+uma\s+olhada|consultar|verificar|checar|conferir|pesquisar)\b"
     r"|\b(?:deixa|deixe)\s+eu\s+(?:ver|olhar|consultar|verificar|checar|conferir)\b"
     r"|\bI(?:'ll| will)\s+(?:check|look)\b",
     re.IGNORECASE,
@@ -90,7 +91,12 @@ def _customer_numbers(text: str, out: set[float]) -> None:
 
 
 def _derived(values: set[float]) -> set[float]:
+    """Tool amounts plus what a customer may ask about them: N units, an
+    installment split, the PIX price, and the total of two quoted items."""
     out = set(values)
+    ordered = sorted(values)
+    for i, a in enumerate(ordered):
+        out.update(_money(Decimal(str(a)) + Decimal(str(b))) for b in ordered[i + 1:])
     for v in values:
         d = Decimal(str(v))
         out.update(_money(d * q) for q in range(2, MAX_UNITS + 1))

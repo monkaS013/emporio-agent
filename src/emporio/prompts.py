@@ -105,7 +105,8 @@ def catalog_overview(catalog) -> str:
 # Words that only exist in English ("do", "a", "no" are also Portuguese).
 _EN_WORDS = {"you", "have", "the", "what", "how", "much", "is", "are", "any", "can", "i",
              "my", "under", "price", "store", "open", "order", "where", "does", "want",
-             "of", "it", "your", "there", "please", "hi", "hello", "need", "would", "like"}
+             "of", "it", "your", "there", "please", "hi", "hello", "need", "would", "like",
+             "ship", "deliver", "sell", "buy", "to", "we", "many", "when", "guitar", "guitars"}
 _PT_WORDS = {"o", "os", "as", "de", "da", "do", "dos", "das", "e", "que", "um", "uma", "meu",
              "minha", "pra", "para", "quero", "tem", "voce", "vocês", "voces", "com", "no", "na",
              "me", "sou", "qual", "quanto", "pedido", "loja", "oi", "ola", "por", "favor"}
