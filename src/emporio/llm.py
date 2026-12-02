@@ -15,7 +15,8 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 # First model is the default; the others are tried in order when the provider
 # answers 429/5xx (free tiers get overloaded). Override with LLM_MODEL.
-DEFAULT_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite"]
+DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview",
+                  "gemini-flash-lite-latest", "gemini-3.5-flash"]
 RETRYABLE = {429, 500, 502, 503, 504}
 
 
@@ -46,11 +47,14 @@ class ChatClient:
         self.config = config
         self.client = client or OpenAI(api_key=config.api_key, base_url=config.base_url, timeout=90)
         self.last_model: str | None = None
+        self.backoff = [2, 8, 20]  # seconds slept after each failed round
 
     def complete(self, messages: list[dict], tools: list[dict]):
         last_error: Exception | None = None
-        for model in self.config.models:
-            for attempt in range(2):
+        # Free tiers return 503 "high demand" in bursts: go through the model
+        # list a few times with growing pauses before giving up.
+        for round_, pause in enumerate(self.backoff):
+            for model in self.config.models:
                 try:
                     resp = self.client.chat.completions.create(
                         model=model, messages=messages, tools=tools,
@@ -64,5 +68,5 @@ class ChatClient:
                         raise
                 except APIConnectionError as exc:
                     last_error = exc
-                time.sleep(2 * (attempt + 1))
+            time.sleep(pause)
         raise RuntimeError(f"Todos os modelos falharam: {last_error}")

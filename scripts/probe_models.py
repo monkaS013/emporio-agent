@@ -30,6 +30,7 @@ for model in sys.argv[1:]:
             model=model,
             messages=[{"role": "user", "content": "Quanto custa o Takamine GD20?"}],
             tools=[tool],
+            **({"reasoning_effort": os.environ["EFFORT"]} if os.getenv("EFFORT") else {}),
         )
         calls = r.choices[0].message.tool_calls or []
         print(model, "OK", f"{time.time()-t:.1f}s", [c.function.name + c.function.arguments for c in calls])
