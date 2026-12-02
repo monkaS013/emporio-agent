@@ -45,7 +45,10 @@ class ChatClient:
 
     def __init__(self, config: LLMConfig, client: OpenAI | None = None):
         self.config = config
-        self.client = client or OpenAI(api_key=config.api_key, base_url=config.base_url, timeout=90)
+        # Retries are handled here (model fallback), so the SDK's own are off;
+        # worst case is bounded at ~len(models) * 3 rounds * timeout.
+        self.client = client or OpenAI(api_key=config.api_key, base_url=config.base_url,
+                                       timeout=30, max_retries=0)
         self.last_model: str | None = None
         self.backoff = [2, 8, 20]  # seconds slept after each failed round
 
@@ -68,5 +71,6 @@ class ChatClient:
                         raise
                 except APIConnectionError as exc:
                     last_error = exc
-            time.sleep(pause)
+            if round_ < len(self.backoff) - 1:
+                time.sleep(pause)
         raise RuntimeError(f"Todos os modelos falharam: {last_error}")

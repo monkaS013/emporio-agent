@@ -63,11 +63,13 @@ class Agent:
             self._path.write_text(json.dumps(self.history, ensure_ascii=False, indent=1), encoding="utf-8")
 
     def _trimmed_history(self) -> list[dict]:
-        hist = self.history[-MAX_HISTORY:]
-        # never start in the middle of a tool exchange
-        while hist and hist[0].get("role") != "user":
-            hist = hist[1:]
-        return hist
+        """Last ~MAX_HISTORY messages, always starting at a user message so a
+        tool exchange is never cut in half. If a single turn is longer than the
+        cap, keep that whole turn rather than send no user message at all."""
+        start = max(0, len(self.history) - MAX_HISTORY)
+        while start > 0 and self.history[start].get("role") != "user":
+            start -= 1
+        return self.history[start:]
 
     # --- main loop -------------------------------------------------------
     def ask(self, user_message: str) -> Turn:
@@ -78,8 +80,10 @@ class Agent:
                 messages = [{"role": "system", "content": build_system_prompt()}, *self._trimmed_history()]
                 msg = self.llm.complete(messages, self.toolbox.schemas)
                 turn.model = getattr(self.llm, "last_model", None)
-                self.history.append(_to_dict(msg))
                 calls = msg.tool_calls or []
+                if not calls and not (msg.content or "").strip():
+                    break  # empty answer: do not store it; fallback below
+                self.history.append(_to_dict(msg))
                 if not calls:
                     turn.reply = (msg.content or "").strip()
                     break
@@ -98,7 +102,8 @@ class Agent:
                     })
             else:
                 turn.reply = FALLBACK_REPLY
-        except Exception:  # provider down, quota exhausted...: never crash on the customer
+                self.history.append({"role": "assistant", "content": FALLBACK_REPLY})
+        except Exception:  # provider down, quota exhausted: save a consistent history, let the caller report it
             turn.reply = FALLBACK_REPLY
             self.history.append({"role": "assistant", "content": FALLBACK_REPLY})
             self._save()

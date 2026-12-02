@@ -9,9 +9,11 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("America/Campo_Grande")
 WEEKDAYS_PT = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
                "sexta-feira", "sábado", "domingo"]
-# Fixed-date national holidays only. Movable ones (Carnaval, Sexta-feira Santa,
-# Corpus Christi) and municipal ones are a known limitation (README).
-FIXED_HOLIDAYS = {(1, 1), (4, 21), (5, 1), (9, 7), (10, 12), (11, 2), (11, 15), (11, 20), (12, 25)}
+# Fixed-date holidays: national, plus Mato Grosso do Sul's state day (Oct 11) and
+# Campo Grande's anniversary (Aug 26). Movable ones (Carnaval, Sexta-feira Santa,
+# Corpus Christi) are a known limitation (README).
+FIXED_HOLIDAYS = {(1, 1), (4, 21), (5, 1), (8, 26), (9, 7), (10, 11), (10, 12), (11, 2),
+                  (11, 15), (11, 20), (12, 25)}
 
 
 def now() -> datetime:
@@ -19,7 +21,7 @@ def now() -> datetime:
     frozen = os.getenv("EMPORIO_NOW")
     if frozen:
         dt = datetime.fromisoformat(frozen)
-        return dt if dt.tzinfo else dt.replace(tzinfo=TZ)
+        return dt.astimezone(TZ) if dt.tzinfo else dt.replace(tzinfo=TZ)
     return datetime.now(TZ)
 
 

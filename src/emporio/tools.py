@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -116,10 +115,14 @@ class ToolBox:
             args = json.loads(arguments) if isinstance(arguments, str) else dict(arguments or {})
         except json.JSONDecodeError:
             return {"error": "Argumentos inválidos (JSON malformado)."}
+        if not isinstance(args, dict):
+            return {"error": "Argumentos devem ser um objeto JSON."}
         args = {k: v for k, v in args.items() if v is not None}
         try:
             return handler(**args)
-        except TypeError as exc:
+        except (TypeError, ValueError, AttributeError, KeyError) as exc:
+            # Bad arguments from the model (order_id="abc", contact=123...). Every
+            # tool call must get a response, or the conversation history breaks.
             return {"error": f"Parâmetros inválidos para {name}: {exc}"}
 
     def _search_products(self, query=None, category=None, min_price=None, max_price=None,
@@ -137,7 +140,8 @@ class ToolBox:
             return {"found": False, "locked": True,
                     "note": "Muitas tentativas sem sucesso. Encaminhe o cliente para a equipe "
                             "humana (handoff_to_human) em vez de tentar de novo."}
-        result = self.catalog.lookup_orders(contact, order_id, clock.now().date())
+        result = self.catalog.lookup_orders(str(contact), int(order_id) if order_id is not None else None,
+                                            clock.now().date())
         if result.get("verification_failed"):
             self.failed_verifications += 1
         return result
@@ -146,7 +150,7 @@ class ToolBox:
                  order_id: int | None = None):
         protocol = f"EM-{clock.now():%Y%m%d}-{uuid.uuid4().hex[:6].upper()}"
         self.runtime_dir.mkdir(parents=True, exist_ok=True)
-        record = {"protocol": protocol, "created_at": datetime.now().isoformat(timespec="seconds"),
+        record = {"protocol": protocol, "created_at": clock.now().isoformat(timespec="seconds"),
                   "reason": reason, "summary": summary, "customer_contact": customer_contact,
                   "order_id": order_id}
         with open(self.runtime_dir / "handoffs.jsonl", "a", encoding="utf-8") as fh:
