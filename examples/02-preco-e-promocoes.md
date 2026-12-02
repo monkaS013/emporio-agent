@@ -13,9 +13,9 @@
 
 </details>
 
-**Duda:** O violão Takamine GD20 Dreadnought Natural custa *R$ 2.199,00*. 
+**Duda:** O Takamine GD20 (modelo Dreadnought Natural) sai por R$ 2.199,00 à vista, ou em até 12x de R$ 183,25. 
 
-Se você pagar no PIX, tem 5% de desconto e sai por *R$ 2.089,05*, ou você também pode parcelar em até 12x de *R$ 183,25* sem juros (ou conforme as condições da loja). Temos ele disponível em estoque por aqui! 😊
+Se preferir pagar no PIX, ele tem 5% de desconto e fica por R$ 2.089,05. Quer saber mais detalhes sobre ele?
 
 **Cliente:** Vi que ele tava na Black Friday, ainda tem o desconto?
 
@@ -25,22 +25,15 @@ Se você pagar no PIX, tem 5% de desconto e sai por *R$ 2.089,05*, ou você tamb
 
 </details>
 
-**Duda:** A Black Friday já encerrou, então aquele preço promocional não está mais ativo por aqui. No momento, o Takamine GD20 está com o valor normal de R$ 2.199,00 (ou R$ 2.089,05 no PIX). 
+**Duda:** A campanha de Black Friday já foi encerrada, então aquela promoção específica não está mais ativa no sistema, viu? 
 
-Mas se estiver procurando opções em oferta, temos outros violões com desconto rolando, como o Crafter HT-100 Folk Aço Natural. Quer dar uma olhada nele? 😊
+O Takamine GD20 está por R$ 2.199,00, mas a gente ainda tem o desconto de 5% para pagamentos no PIX. Se quiser ver outros violões que estão com desconto agora, é só me falar!
 
 **Cliente:** E tem alguma promoção valendo agora em violão?
 
-<details><summary>Tools called</summary>
+**Duda:** Tem sim! Atualmente temos dois violões com desconto ativo no sistema:
 
-- `search_products({"category": "Violões"})`
-- `list_active_promotions({})`
+- *Crafter HT-100 Folk Aço Natural*: de R$ 2.399,00 com 18% de desconto por *R$ 1.967,18* (últimas 3 unidades)
+- *Taylor 110e Dreadnought Natural*: de R$ 5.999,00 com 8% de desconto por *R$ 5.519,08*
 
-</details>
-
-**Duda:** Sim! No momento, temos dois violões em promoção por aqui:
-
-- *Crafter HT-100 Folk Aço Natural*: de R$ 2.399,00 por **R$ 1.967,18** (18% de desconto) - *últimas 3 unidades!*
-- *Taylor 110e Dreadnought Natural*: de R$ 5.999,00 por **R$ 5.519,08** (8% de desconto)
-
-Se quiser saber mais sobre algum deles, é só falar! 😊
+Lembrando que esses preços de promoção não acumulam com o desconto de 5% do PIX, tá? Quer que eu te conte mais sobre algum deles?

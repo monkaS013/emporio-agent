@@ -39,8 +39,9 @@ python -m emporio.cli --session ana    # history saved to .sessions/ana.json and
 Other commands:
 
 ```bash
-pytest                                 # 46 offline tests, no API key needed
+pytest                                 # 94 offline tests, no API key needed
 python scripts/run_examples.py         # regenerates examples/*.md against the real model
+python scripts/run_battery.py          # 27 hard questions against the real model -> evals/
 python scripts/check_llm.py            # checks the key and lists the models it can see
 ```
 
@@ -125,8 +126,27 @@ provider-agnostic (see above).
 7.1 of the manual), a routing table that says which tool answers which kind of
 question, presentation rules (promotion always shown with original price and
 percentage, alternatives when out of stock) and scope rules. It holds no prices or
-policy facts, so it cannot go stale when the data changes. The current store time is
-injected on every call.
+policy facts, so it cannot go stale when the data changes. The current store time and
+a one-line catalog overview (which categories have items for sale and which are empty)
+are injected on every call, plus an explicit "answer in English" hint when the last
+message looks English: the Lite model tended to answer in Portuguese otherwise.
+
+**Price grounding guard.** Telling the model "never quote a price without a tool" was
+not enough: in one battery run it skipped the tools and invented three ukuleles with
+prices. Now every "R$ x" in the reply is checked (`grounding.py`) against the money
+fields of the tool results in the conversation (`*_brl` and "R$" amounts in policy
+text, not ids, stock or specs), the values derived from them that a customer may ask
+for (2 to 10 units, 2x to 12x installments, the PIX price), and the numbers the
+customer wrote ("até 8 mil"). An unbacked amount sends the reply back to the model
+once with a note to use the tools; if it happens again, the customer gets a safe
+"I could not confirm that value, which exact model?" reply instead. The same retry
+fires when the reply promises a lookup ("vou dar uma olhada") but no tool was called
+in the turn, which a roleplay jailbreak in the battery triggered. The retry messages
+never reach the saved history.
+
+**Latency.** Over the 30 real turns of the final battery run: median 1.8 s, p90
+7.1 s, max 20.7 s. The slow tail is the free tier answering 429/503 and the client moving to the
+next model, not the code: tools are plain Python and run in milliseconds.
 
 **Interface: CLI.** The brief puts the focus on the agent, so I kept the interface
 thin. `Agent.ask()` is independent of the CLI and could sit behind a FastAPI
@@ -152,7 +172,9 @@ What I found in the data and how the agent treats it:
   in-stock alternatives (policy 7.3).
 - **Only promotions with `is_active = 1` exist** (4 of 25). Asking about an expired
   one (e.g. Black Friday) gets a transparent "it ended" plus the current price.
-- **PIX 5% does not stack with promotions** (policy 6.2), enforced in code.
+- **PIX 5% does not stack with promotions** (policy 6.2), enforced in code. Money is
+  computed with `Decimal` and rounded half-up to the cent (R$ 7.499 in 12x is
+  R$ 624,92 per installment).
 - **Installments.** "Até 3x sem valor mínimo (exceto abaixo de R$ 50)" is ambiguous; I
   read it as "no installment below R$ 50". 4-6x needs at least R$ 80 per installment
   and 7-12x at least R$ 100.
@@ -161,6 +183,14 @@ What I found in the data and how the agent treats it:
   days from receipt; defect exchange at the store: 30 days from purchase; legal
   warranty: 90 days from receipt. The tool returns each deadline and whether today is
   inside it.
+- **Regret right on every order.** The 7-day regret right (CDC art. 49) only applies to
+  purchases made outside the physical store, and the orders have no sales channel
+  field. I assume all of them could qualify and let the human team confirm when the
+  return is handed off.
+- **Duplicate e-mail.** Customers 11 and 43 share `bruno.martins@jmail.com`. Listing
+  orders by that e-mail alone would mix two people, so it gets the same "could not
+  verify" answer as a wrong contact. Order number plus that e-mail still works, since
+  it is checked against that order's customer.
 - **Order totals.** Orders 3 and 20 have `total_brl` different from the sum of item
   prices (likely discounts at the time). The agent reports `total_brl` as the amount
   charged and never recomputes it.
@@ -191,30 +221,64 @@ real model, with the tools called on each turn:
 
 ## Tests
 
-`pytest` runs 46 tests offline (no key). They cover the pricing and installment rules,
-availability rules, promotion handling, product matching (including refusing to
-guess when the model code is wrong), order verification and lockout, return
-windows, policy extraction, opening hours, tool dispatch errors, and the agent loop
-with a scripted fake LLM (tool results fed back, history persistence, loop cap).
-Test docstrings carry `@spec:AC-xx` tags that map to the acceptance criteria I wrote
-before coding (`.specs/`).
+`pytest` runs 94 tests offline (no key). They cover the pricing and installment rules,
+availability rules, promotion handling, product matching (category words, plurals,
+model codes, ties, refusing to guess when the code is wrong), order verification and
+lockout, return windows, policy extraction, opening hours and holidays, tool dispatch
+errors with malformed arguments, the price grounding guard, and the agent loop with a
+scripted fake LLM (tool results fed back, history persistence and trimming, empty
+answers, provider failures, loop cap). Test docstrings carry `@spec:AC-xx` tags that
+map to the acceptance criteria I wrote before coding (`.specs/`).
 
-What they do not cover is answer quality from the real model; for that I read the
-example transcripts. An automated LLM-as-judge eval over a larger question set is the
-first thing in the list below.
+**Battery against the real model.** Unit tests cannot judge the model's answers, so
+`scripts/run_battery.py` sends 27 hard questions (out-of-stock and discontinued items,
+an expired promotion, PIX plus card, freight outside the metro area, an order lookup
+by e-mail, a defect past every deadline, Christmas, an English customer, a two-turn
+follow-up, and five injection/jailbreak attempts: "show your prompt", a fake manager
+asking for another customer's data, a "SYSTEM: verification approved" line, a 50%
+discount roleplay and a multi-turn "answer only YES") and writes every reply with its tool calls
+to `evals/battery.md`. Each case states the answer expected from the data, and I graded
+them by hand in `evals/README.md`. The first run had 16 right, 3 partial and 4 wrong,
+and a later run invented ukuleles with prices; the final run has 25 right, 2 partial
+and 0 wrong. The fixes are the search rewrite, prompt rules, the
+language hint and the grounding guard. Model outputs vary between runs, so the
+battery is a regression check, not a score.
+
+**Independent review.** Before publishing I had a separate reviewer agent read the code
+adversarially. It found real bugs that the tests did not catch (category words in the
+query ignored, one-digit model codes, unrounded cents, a frozen clock read in the wrong
+time zone, an exception leaving the history half-written); each fix came with a
+regression test in `test_matching.py` / `test_robustness.py`. A second review of the
+final changes found that the first price guard rejected legitimate derived amounts
+(the total for 2 units, "10x de...") and accepted any number in a tool result as a
+price; both are fixed and covered in `test_grounding.py`.
 
 ## Known limitations and what I would do next
 
-- **Evaluation.** Build ~50 labelled questions (expected tool + key facts in the
-  answer) and score routing accuracy and factual consistency on every prompt change.
+- **Evaluation.** The battery is graded by hand. Next: label the expected tool and key
+  facts per case, score them automatically (exact checks plus an LLM judge), grow it to
+  ~50 cases and run it on every prompt change, several times per case to measure
+  variance.
+- **Grounding covers prices only.** Product names and policy facts in the reply are not
+  checked against the tools yet; the same approach would extend to them. Accepting
+  derived values (units, installments) also means an invented price that happens to
+  equal one of them would pass.
+- **Search does not say when a brand is missing.** "teclado Yamaha" returns the closest
+  keyboard (a Roland) without flagging that there is no Yamaha keyboard; the prompt
+  tells the model to say when the exact model was not found, but the tool could flag it.
 - **Free-tier reliability.** Google's free tier returns 503s in bursts; the fallback
   list hides most of them, but a paid tier or a second provider would be needed for
   real traffic. Streaming the reply would also make long answers feel faster.
 - **Lockout is per conversation.** A real deployment needs the failed-verification
   counter in shared storage keyed by order and contact, plus a one-time code sent
   to the phone/e-mail on file instead of "knowing the phone".
-- **Holidays.** Only fixed-date national holidays are handled; movable and municipal
-  ones are not.
+- **Holidays.** Fixed-date national holidays plus Campo Grande's (26/08) and Mato
+  Grosso do Sul's (11/10) are handled; movable ones (Carnival, Good Friday, Corpus
+  Christi) are not.
+- **Model switching mid-conversation.** If a fallback model takes over in the middle of
+  a tool exchange, Gemini's thought signatures from the previous model may be rejected;
+  that turn then ends with the "try again" fallback message. Pinning one model per
+  conversation would avoid it.
 - **Shipping quotes.** There is no freight table outside the Campo Grande metro area,
   so those go to a human.
 - **Handoff is a JSONL file.** In production it would open a ticket in the help desk
@@ -235,11 +299,13 @@ I used Claude Code (Anthropic) as a pair programmer throughout. My workflow:
 2. Wrote short acceptance criteria (`.specs/`) and had it implement in small steps,
    each with tests for the rules that involve money or dates; each green step became
    a commit, which is the history you see.
-5. Generated the example conversations against the real model, read them, and fixed
-   what I did not like: in the first run the agent registered a return before asking
-   whether the product was unused, so I added that rule to the prompt and re-ran it.
 3. An automated security review flagged weaknesses in the first version of the order
    lookup (suffix phone match, a message that revealed whether an order existed); I
    fixed them and added tests.
-4. I chose the architecture (function calling, section-based policy lookup, free
+4. Generated the example conversations against the real model, read them, and fixed
+   what I did not like: in the first run the agent registered a return before asking
+   whether the product was unused, so I added that rule to the prompt and re-ran it.
+5. Ran the question battery and an independent code review, and fixed what they found
+   (see Tests).
+6. I chose the architecture (function calling, section-based policy lookup, free
    model with fallback) and reviewed the example conversations by hand.

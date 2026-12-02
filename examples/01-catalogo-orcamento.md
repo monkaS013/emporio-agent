@@ -13,27 +13,26 @@
 
 </details>
 
-**Duda:** Oi! Temos várias opções bacanas de violões até R$ 1.000 em estoque. Separamos algumas sugestões para você:
+**Duda:** Olha só, temos várias opções legais de violões até R$ 1.000! Vou te mostrar algumas para começar:
 
-- *Tagima Memphis AC-39 Nylon Natural* por R$ 429,90 (disponível em estoque)
-- *Rozini RC-104 Nylon Estudante* por R$ 459,90 (disponível em estoque)
-- *Shelby SN-100 Folk Aço Preto* por R$ 549,00 (disponível em estoque)
-- *Yamaha C40 Nylon Natural* por R$ 599,90 (disponível em estoque)
-- *Yamaha F310 Aço Natural* por R$ 699,90 (disponível em estoque)
+- *Tagima Memphis AC-39 Nylon Natural* - R$ 429,90 (disponível)
+- *Rozini RC-104 Nylon Estudante* - R$ 459,90 (disponível)
+- *Shelby SN-100 Folk Aço Preto* - R$ 549,00 (disponível)
+- *Giannini GF-1R Aço Folk Sunburst* - R$ 579,90 (disponível)
+- *Yamaha C40 Nylon Natural* - R$ 599,90 (disponível)
 
-Quer saber mais detalhes sobre algum desses ou prefere filtrar por cordas de aço ou nylon?
+Se quiser ver o restante das opções ou filtrar por cordas de aço ou nylon, é só falar! 🎸
 
 **Cliente:** Gostei do Yamaha C40. Se eu pagar no pix quanto fica? E dá pra parcelar?
 
 <details><summary>Tools called</summary>
 
 - `get_product_details({"product": "Yamaha C40 Nylon Natural"})`
-- `get_store_policy({"topic": "pagamento"})`
 
 </details>
 
-**Duda:** O Yamaha C40 sai por R$ 569,90 no PIX (com 5% de desconto). 
+**Duda:** O Yamaha C40 custa R$ 599,90, mas no PIX ele sai por *R$ 569,91* (já com o desconto de 5%). 
 
-E você também pode parcelar no cartão de crédito em até 6x de R$ 99,98 sem juros! 
+E se preferir parcelar, dá para dividir em até *6x de R$ 99,98* sem juros no cartão! 
 
-Lembrando que para comprar você pode dar uma passada na nossa loja ou falar com a equipe pelo telefone e WhatsApp (67) 3341-4444. 🎸
+Quer saber mais detalhes dele?

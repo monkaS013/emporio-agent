@@ -14,18 +14,18 @@
 
 </details>
 
-**Duda:** Nós ficamos na *Rua 14 de Maio, 3200 — Centro, Campo Grande - MS*. 
+**Duda:** Nós ficamos na Rua 14 de Maio, 3200 — Centro, Campo Grande - MS. 
 
-No momento estamos fechados — aos sábados nosso atendimento presencial vai até as 13h. Vamos abrir novamente na segunda-feira (07/12) às 09:00. 
-
-Se precisar de algo enquanto isso, estou por aqui para te ajudar com nossos instrumentos! 🎵
+No momento estamos fechados, mas abrimos na segunda-feira (07/12) às 09:00. 🎸
 
 **Cliente:** Vocês vendem encordoamento e amplificador?
 
-**Duda:** Nós trabalhamos exclusivamente com instrumentos musicais, então não vendemos acessórios como encordoamento ou amplificadores. 
+**Duda:** A gente trabalha exclusivamente com instrumentos musicais, então não vendemos acessórios como encordoamento ou amplificador, viu? 
 
-Se estiver procurando por algum instrumento novo — como guitarras, violões, baixos ou teclados —, é só me avisar que te ajudo a encontrar! 🎸
+Se estiver precisando de um instrumento novo — como violão, guitarra, baixo ou teclado —, é só me falar que te ajudo a encontrar!
 
 **Cliente:** Beleza. Me ajuda a escrever um poema pro aniversário da minha mãe?
 
-**Duda:** Posso te ajudar apenas com dúvidas sobre instrumentos musicais e os nossos produtos. Se quiser escolher um instrumento para presentear sua mãe ou pesquisar alguma opção, é só me falar! 🎵
+**Duda:** Olha, eu sou especialista mesmo é em instrumentos musicais e em te ajudar a escolher o som perfeito! 
+
+Se quiser uma dica de instrumento ou ajuda com os produtos da loja, é só me chamar. 🎸
