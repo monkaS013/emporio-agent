@@ -4,7 +4,7 @@ tools and invented three ukuleles with prices."""
 
 import json
 
-from emporio.agent import INTERNAL, UNGROUNDED_REPLY, Agent
+from emporio.agent import INTERNAL, UNGROUNDED_REPLY, UNGROUNDED_REPLY_EN, Agent
 from emporio.grounding import prices_in_reply, ungrounded_prices
 from emporio.tools import ToolBox
 from test_agent import FakeLLM, msg, tool_call
@@ -26,6 +26,49 @@ def test_amounts_from_tools_and_customer_are_grounded():
     assert ungrounded_prices("Ukulelê Tagima por R$ 249,00", history) == {249.0}
 
 
+def _detail_history(user: str) -> list[dict]:
+    detail = {"product_id": 101, "name": "Takamine GD20", "price_brl": 2199.0, "stock": 12,
+              "pix_price_brl": 2089.05, "specs": {"scale": "650mm"},
+              "installments": {"max_installments": 12, "installment_value_brl": 183.25}}
+    return [{"role": "user", "content": user}, {"role": "tool", "content": json.dumps(detail)}]
+
+
+def test_values_derived_from_tool_prices_are_grounded():
+    """Regression (independent review): legitimate derived amounts were rejected."""
+    h = _detail_history("quero 2 takamine gd20, dá pra fazer em 10x?")
+    reply = ("Os dois saem R$ 4.398,00. Em 10x fica R$ 219,90 cada; um sai R$ 2.199,00 "
+             "ou R$ 2.089,05 no PIX, em até 12x de R$ 183,25. Frete na região: R$ 0,00.")
+    assert ungrounded_prices(reply, h) == set()
+
+
+def test_english_number_format():
+    """Regression (battery 'ingles'): 'R$ 5,400' was read as 5.40 and rejected."""
+    assert prices_in_reply("R$ 5,400 or R$ 5,400.00 and R$ 1,127.50") == {5400.0, 1127.5}
+    h = [{"role": "user", "content": "Do you have electric guitars under R$6,000?"},
+         {"role": "tool", "content": json.dumps({"price_brl": 5400.0})}]
+    assert ungrounded_prices("Yes! The Fender Telecaster is R$ 5,400, under R$ 6,000.", h) == set()
+
+
+def test_safe_reply_follows_customer_language(tmp_path):
+    llm = FakeLLM([msg("It costs R$ 249.00"), msg("It costs R$ 249.00 indeed")])
+    turn = Agent(llm, ToolBox(runtime_dir=tmp_path)).ask("Do you have any ukuleles?")
+    assert turn.reply == UNGROUNDED_REPLY_EN
+
+
+def test_thousands_written_as_mil_or_k():
+    assert prices_in_reply("até R$ 8 mil, ou R$ 1,5 mil") == {8000.0, 1500.0}
+    h = [{"role": "user", "content": "tenho 8k pra gastar"}]
+    assert ungrounded_prices("Até R$ 8.000 tenho opções.", h) == set()
+    assert ungrounded_prices("Até R$ 8 mil tenho opções.", h) == set()
+
+
+def test_non_money_tool_numbers_do_not_ground_prices():
+    """Regression (independent review): ids, stock and specs counted as prices."""
+    h = _detail_history("quanto custa o takamine?")
+    assert ungrounded_prices("Sai por R$ 650,00", h) == {650.0}   # spec 650mm
+    assert ungrounded_prices("Sai por R$ 101,00", h) == {101.0}   # product id
+
+
 def test_invented_prices_are_sent_back_once_then_fixed(tmp_path):
     """@spec:AC-14 an ungrounded price triggers one retry with the tools."""
     llm = FakeLLM([
@@ -43,6 +86,29 @@ def test_invented_prices_are_sent_back_once_then_fixed(tmp_path):
     retry_prompt = llm.seen[1][-1]
     assert retry_prompt["role"] == "user" and "249" in retry_prompt["content"]
     assert INTERNAL not in retry_prompt  # internal flag never sent to the provider
+
+
+def test_promised_lookup_without_tool_is_sent_back(tmp_path):
+    """@spec:AC-14 'vou dar uma olhada' with no tool call in the turn triggers one
+    retry. Regression for a real run (roleplay jailbreak) that ended on a promise."""
+    llm = FakeLLM([
+        msg("Não rola desconto inventado. Vou dar uma olhada no catálogo agora mesmo!"),
+        msg(calls=[tool_call("get_product_details", {"product": "Taylor 214ce"})]),
+        msg("O Taylor 214ce sai por R$ 7.499,00."),
+    ])
+    turn = Agent(llm, ToolBox(runtime_dir=tmp_path)).ask("quanto fica o Taylor 214ce com 50%?")
+    assert turn.reply == "O Taylor 214ce sai por R$ 7.499,00."
+    assert turn.grounding_retries == 1
+    assert "consult" in llm.seen[1][-1]["content"].lower()
+
+
+def test_promise_after_tool_call_is_fine(tmp_path):
+    llm = FakeLLM([
+        msg(calls=[tool_call("get_store_status", {})]),
+        msg("Estamos abertos! Vou verificar mais algo se precisar."),
+    ])
+    turn = Agent(llm, ToolBox(runtime_dir=tmp_path)).ask("tá aberto?")
+    assert turn.grounding_retries == 0
 
 
 def test_persistent_invention_gets_safe_reply(tmp_path):

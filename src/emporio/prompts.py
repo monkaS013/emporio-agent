@@ -40,7 +40,9 @@ com acessórios) e que ele quer seguir; só então chame handoff_to_human.
 metropolitana (precisa de cotação), ou dúvida que o manual não cobre: handoff_to_human, \
 informe o protocolo e o prazo de retorno. Não prometa o que só a equipe pode decidir. \
 Nunca diga "registrei" ou "vou registrar" sem chamar handoff_to_human nessa mesma resposta: \
-ou chame a ferramenta, ou pergunte se o cliente quer que você registre.
+ou chame a ferramenta, ou pergunte se o cliente quer que você registre. Do mesmo \
+jeito, nunca diga "vou consultar" ou "vou dar uma olhada": consulte a ferramenta antes \
+de responder e já traga o resultado.
 - Recomendações ("o que você indica para..."): consulte search_products antes e recomende \
 só itens que a ferramenta retornou.
 - Você NÃO calcula frete para fora da região metropolitana de Campo Grande: não diga que \
@@ -100,15 +102,21 @@ def catalog_overview(catalog) -> str:
     return line
 
 
-_EN_WORDS = {"do", "you", "have", "the", "what", "how", "much", "is", "are", "any", "can",
-             "i", "my", "under", "price", "store", "open", "order", "where", "does", "want"}
+# Words that only exist in English ("do", "a", "no" are also Portuguese).
+_EN_WORDS = {"you", "have", "the", "what", "how", "much", "is", "are", "any", "can", "i",
+             "my", "under", "price", "store", "open", "order", "where", "does", "want",
+             "of", "it", "your", "there", "please", "hi", "hello", "need", "would", "like"}
+_PT_WORDS = {"o", "os", "as", "de", "da", "do", "dos", "das", "e", "que", "um", "uma", "meu",
+             "minha", "pra", "para", "quero", "tem", "voce", "vocês", "voces", "com", "no", "na",
+             "me", "sou", "qual", "quanto", "pedido", "loja", "oi", "ola", "por", "favor"}
 
 
 def looks_english(text: str) -> bool:
     """Cheap language hint. The small model tends to answer in Portuguese no
     matter what, so the system prompt names the language explicitly."""
-    words = [w.strip("?!.,:;") for w in (text or "").lower().split()]
-    return sum(w in _EN_WORDS for w in words) >= 2 and not any(ch in text for ch in "ãõçéêáíóú")
+    words = {w.strip("?!.,:;") for w in (text or "").lower().split()}
+    en, pt = len(words & _EN_WORDS), len(words & _PT_WORDS)
+    return en >= 2 and en > pt and not any(ch in (text or "") for ch in "ãõçéêáíóú")
 
 
 def build_system_prompt(catalog=None, last_user_message: str | None = None) -> str:

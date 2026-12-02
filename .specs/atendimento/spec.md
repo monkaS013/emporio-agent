@@ -19,6 +19,8 @@ data (CSVs) and the policy manual (PDF), and knows when to hand off to a person.
 | AC-10 | Opening hours and "open now" come from the clock + policy section 2. | `test_store_hours`, `test_next_opening_after_saturday_close_is_monday` |
 | AC-11 | Conversation history persists across restarts when a session name is given. | `test_history_persists_between_sessions` |
 | AC-12 | Accessories and off-topic requests are declined politely and redirected. | examples 04 (prompt rule; checked by reading the transcript) |
+| AC-13 | Given a customer writing in English, when the agent replies, then the reply is in English. | `test_english_message_gets_language_hint`, battery case `ingles` |
+| AC-14 | Given a reply that quotes an amount no tool returned (or derived from one), or promises a lookup with no tool called in the turn, when the agent finishes the turn, then the reply is sent back once and, if still unbacked, replaced by a safe answer; the retry never reaches the saved history. | `test_invented_prices_are_sent_back_once_then_fixed`, `test_promised_lookup_without_tool_is_sent_back`, `test_persistent_invention_gets_safe_reply`, battery cases `crianca-6-anos`, `roleplay-desconto` |
 
 ## Assumptions
 

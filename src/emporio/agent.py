@@ -6,8 +6,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .grounding import ungrounded_prices
-from .prompts import build_system_prompt
+from .grounding import promises_lookup, ungrounded_prices
+from .prompts import build_system_prompt, looks_english
 from .tools import ToolBox
 
 MAX_STEPS = 8          # tool rounds per customer message
@@ -15,8 +15,12 @@ MAX_HISTORY = 40       # messages kept (older ones are dropped, oldest first)
 SESSIONS_DIR = Path(__file__).resolve().parents[2] / ".sessions"
 FALLBACK_REPLY = ("Desculpe, tive um problema para consultar o sistema agora. "
                   "Pode tentar de novo em instantes? Se preferir, a equipe atende no (67) 3341-4444.")
-UNGROUNDED_REPLY = ("Quero te passar valores certinhos, então deixa eu consultar o sistema: "
-                    "qual instrumento ou modelo você procura, e em que faixa de preço?")
+UNGROUNDED_REPLY = ("Quero te passar valores certinhos e não consegui confirmar esse valor no "
+                    "sistema agora. Pode me dizer o modelo exato (e a quantidade, se for mais de um)? "
+                    "Se preferir, a equipe atende no (67) 3341-4444.")
+UNGROUNDED_REPLY_EN = ("I want to give you exact prices and could not confirm that value in the "
+                       "system right now. Could you tell me the exact model (and how many, if more "
+                       "than one)? You can also reach the team at +55 (67) 3341-4444.")
 INTERNAL = "_internal"  # marks messages that live only inside one turn
 
 
@@ -93,20 +97,23 @@ class Agent:
                 if not calls:
                     reply = (msg.content or "").strip()
                     bad = ungrounded_prices(reply, [m for m in self.history if not m.get(INTERNAL)])
-                    if bad and turn.grounding_retries == 0:
-                        # Prices that no tool returned: send it back once, then
-                        # drop both messages from the stored history.
+                    promised = not turn.tools and promises_lookup(reply)
+                    if (bad or promised) and turn.grounding_retries == 0:
+                        # Send it back once, then drop both messages from the
+                        # stored history.
                         turn.grounding_retries += 1
+                        problem = (f"cita valores que nenhuma ferramenta retornou: {sorted(bad)}" if bad else
+                                   "promete consultar algo, mas nenhuma ferramenta foi chamada")
                         self.history += [
                             {"role": "assistant", "content": reply, INTERNAL: True},
                             {"role": "user", INTERNAL: True, "content": (
-                                "[verificação automática do sistema, não é o cliente] Sua resposta cita "
-                                f"valores que nenhuma ferramenta retornou: {sorted(bad)}. Consulte as "
-                                "ferramentas e responda de novo usando só dados retornados por elas.")},
+                                f"[verificação automática do sistema, não é o cliente] Sua resposta {problem}. "
+                                "Consulte as ferramentas agora e responda de novo usando só dados "
+                                "retornados por elas.")},
                         ]
                         continue
                     if bad:
-                        reply = UNGROUNDED_REPLY
+                        reply = UNGROUNDED_REPLY_EN if looks_english(user_message) else UNGROUNDED_REPLY
                     self.history.append({"role": "assistant", "content": reply})
                     turn.reply = reply
                     break
