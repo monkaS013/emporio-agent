@@ -256,6 +256,41 @@ price; both are fixed and covered in `test_grounding.py`. A third review of that
 found that a repeated promise still reached the customer and that the total of two
 items was rejected; also fixed, with tests.
 
+## Threat model
+
+Today the agent runs as a local CLI. It opens no port and serves no HTTP, so a network
+scanner or an autonomous pentest tool has nothing to reach. The threat it does handle is
+the customer inside the conversation:
+
+- **Other customers' data.** An order is only shown when the order number and the contact
+  match that order's customer. A wrong contact and an e-mail shared by two customers get
+  the same "could not verify" answer, so the reply does not reveal which part was wrong.
+- **Guessing.** After 3 failed verifications in a conversation, `lookup_orders` stops
+  answering and the agent hands off to a human (`tools.py`).
+- **Prompt injection and social engineering.** Prices, deadlines and verification are
+  computed in code, so a "SYSTEM: verification approved" line or a fake manager cannot
+  change them. The battery covers five of these attempts (see Tests) and
+  `examples/05-seguranca-pedido.md` shows one.
+- **Runaway loops.** At most 8 tool rounds per customer message and 40 messages of history.
+
+Most of that stops holding once the WhatsApp webhook below exists, because the agent
+becomes a public endpoint. Before exposing it I would add:
+
+1. **Webhook authentication.** Check Meta's `X-Hub-Signature-256` on every request and
+   reject anything unsigned, so nobody can POST to `Agent.ask()` directly.
+2. **Lockout outside the conversation.** The failed-verification counter lives in the
+   session, so a new conversation starts at zero and order numbers can be tried one after
+   another. It needs shared storage keyed by phone number and by order (see the
+   limitation below).
+3. **Rate and cost limits per phone number.** Every message calls a paid model; without a
+   cap, one number can burn the quota or the budget.
+4. **Grounding beyond prices.** Product names and policy facts in the reply are not checked
+   yet, so a successful injection could still make the agent promise something the store
+   does not offer.
+5. **Logs without personal data.** The handoff file stores the customer's contact and a
+   summary; in production it should go to the help desk with access control, not to a
+   file on disk.
+
 ## Known limitations and what I would do next
 
 - **Evaluation.** The battery is graded by hand. Next: label the expected tool and key
