@@ -11,6 +11,7 @@ import csv
 import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .text import compact, digits, normalize, tokens
@@ -51,6 +52,15 @@ CATEGORY_SYNONYMS = {
     8: ["violino", "viola", "violoncelo", "cello", "orquestrais"],
     9: ["ukulele", "ukuleles", "uke"],
 }
+STOPWORDS = {
+    "tem", "tens", "temos", "voces", "vc", "vcs", "um", "uma", "uns", "umas", "o", "a", "os", "as",
+    "de", "do", "da", "dos", "das", "para", "pra", "pro", "com", "e", "ou", "em", "no", "na",
+    "qual", "quais", "quanto", "custa", "sai", "preco", "valor", "barato", "barata", "baratos",
+    "mais", "menos", "bom", "boa", "algum", "alguma", "modelo", "modelos", "quero", "procuro",
+    "ate", "r", "reais", "mil", "the", "do", "you", "have", "any", "under", "me",
+}
+PRICE_BEFORE = {"ate", "r", "menos", "acima", "abaixo", "por"}
+PRICE_AFTER = {"mil", "reais"}
 ACCESSORY_WORDS = {
     "corda", "cordas", "palheta", "palhetas", "cabo", "cabos", "case", "cases",
     "capa", "bag", "pedal", "pedais", "amplificador", "amplificadores", "amp",
@@ -92,7 +102,7 @@ class Product:
     @property
     def current_price(self) -> float:
         if self.promo_percent:
-            return round(self.price * (1 - self.promo_percent / 100), 2)
+            return money(_d(self.price) * (1 - _d(self.promo_percent) / 100))
         return self.price
 
     @property
@@ -100,7 +110,7 @@ class Product:
         # Policy 6.2: PIX discount does not stack on promotional prices.
         if self.promo_percent:
             return self.current_price
-        return round(self.price * (1 - PIX_DISCOUNT), 2)
+        return money(_d(self.price) * (1 - _d(PIX_DISCOUNT)))
 
     def to_summary(self) -> dict:
         out = {
@@ -120,9 +130,11 @@ class Product:
 
     def to_detail(self) -> dict:
         out = self.to_summary()
+        out.update(description=self.description, specs=self.specs)
+        if not self.sellable:
+            # No payment terms for something the customer cannot buy now.
+            return out
         out.update(
-            description=self.description,
-            specs=self.specs,
             pix_price_brl=self.pix_price,
             pix_note=(
                 "Promoção vigente: o desconto de 5% no PIX não se acumula."
@@ -141,7 +153,25 @@ def installment_plan(price: float) -> dict:
         min_value = next(v for max_n, v in reversed(INSTALLMENT_RULES) if n <= max_n)
         if price / n >= min_value:
             best = n
-    return {"max_installments": best, "installment_value_brl": round(price / best, 2)}
+    return {"max_installments": best, "installment_value_brl": money(_d(price) / best)}
+
+
+def money(value) -> float:
+    """Round to centavos, half-up, using exact decimal arithmetic.
+
+    Binary floats turn 599.90 * 0.95 into 569.9049999... and round() then drops
+    a centavo; callers pass Decimals built with _d() so 569.905 -> 569.91.
+    """
+    return float(Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _stem(token: str) -> str:
+    """Crude plural folding: 'eletricos' -> 'eletrico', 'cordas' -> 'corda'."""
+    return token[:-1] if len(token) > 4 and token.endswith("s") and not token[-2].isdigit() else token
+
+
+def _d(x) -> Decimal:
+    return Decimal(str(x))
 
 
 @dataclass
@@ -261,30 +291,99 @@ class Catalog:
         return out
 
     # --- products --------------------------------------------------------
-    def _score(self, product: Product, query: str) -> float:
-        q_compact = compact(query)
+    def _category_of_word(self, word: str) -> int | None:
+        for cid, name in self.categories.items():
+            if word in tokens(name) and len(word) > 3:
+                return cid
+        for cid, words in CATEGORY_SYNONYMS.items():
+            if word in words:
+                return cid
+        return None
+
+    def parse_query(self, query: str) -> tuple[int | None, list[str]]:
+        """Split a free-text query into (category implied by it, search tokens).
+
+        Drops filler words ("tem", "um", "barato"...), prices ("até 8000",
+        "8 mil") and category words, which become a category filter instead of
+        a name match: "guitarra yamaha" means Yamaha *guitars*.
+        """
+        raw = tokens(query)
+        cat_id, out = None, []
+        for i, t in enumerate(raw):
+            prev = raw[i - 1] if i else ""
+            nxt = raw[i + 1] if i + 1 < len(raw) else ""
+            if t in STOPWORDS:
+                continue
+            if t.isdigit() and (len(t) >= 4 or prev in PRICE_BEFORE or nxt in PRICE_AFTER):
+                continue
+            cid = self._category_of_word(t)
+            if cid is not None:
+                cat_id = cat_id or cid
+                continue
+            out.append(t)
+        return cat_id, out
+
+    def _match(self, product: Product, q_tokens: list[str], q_compact: str) -> tuple[float, int]:
+        """(score, name hits). Score 0 means no match. Every token must match."""
         name_compact = compact(product.name)
-        if q_compact and q_compact in name_compact:
-            return 100.0
-        q_tokens = [t for t in tokens(query) if len(t) > 1]
+        # Shortcut for model codes written differently ("gd-20", "GD 20"). Only
+        # for codes with letters AND digits: plain words glued together create
+        # false hits ("conCERT ELEtrico" contains "tele").
+        if (len(q_compact) >= 4 and any(c.isalpha() for c in q_compact)
+                and any(c.isdigit() for c in q_compact) and q_compact in name_compact):
+            return 100.0, len(q_tokens) or 1
         if not q_tokens:
-            return 0.0
-        name_tokens = set(tokens(product.name))
-        body = normalize(" ".join([product.description, product.category, json.dumps(product.specs, ensure_ascii=False)]))
-        # Model codes ("GD20", "214ce") must be present: a wrong code means a
-        # different product, and quoting the wrong price is worse than asking.
-        for t in q_tokens:
-            if any(ch.isdigit() for ch in t) and t not in name_compact:
-                return 0.0
-        score = 0.0
-        for t in q_tokens:
-            if t in name_tokens or any(nt.startswith(t) for nt in name_tokens if len(t) >= 3):
-                score += 3
-            elif t in body:
+            return 1.0, 0
+        name_tokens = {_stem(t) for t in tokens(product.name)}
+        body_tokens = {_stem(t) for t in tokens(" ".join([product.description, " ".join(map(str, product.specs.values()))]))}
+        score, name_hits = 0.0, 0
+        for t in map(_stem, q_tokens):
+            if any(ch.isdigit() for ch in t):
+                # Model codes and numbers ("GD20", "D-8", "7 cordas") must match
+                # exactly: a wrong code is a different product with another price.
+                if t in name_tokens or (len(t) >= 2 and t in name_compact):
+                    score, name_hits = score + 3, name_hits + 1
+                elif t in body_tokens:
+                    score += 1
+                else:
+                    return 0.0, 0
+            elif t in name_tokens:
+                score, name_hits = score + 3, name_hits + 1
+            elif len(t) >= 3 and any(nt.startswith(t) for nt in name_tokens):
+                score, name_hits = score + 2, name_hits + 1
+            elif t in body_tokens:
                 score += 1
-        # Require most of the query to be found, so "Takamine XYZ123" does not
-        # silently match every Takamine.
-        return score if score >= len(q_tokens) else 0.0
+            else:
+                return 0.0, 0
+        return score, name_hits
+
+    def _ranked(self, query: str | None, cat_id: int | None, only_available: bool,
+                min_price: float | None = None, max_price: float | None = None) -> list[Product]:
+        q_tokens: list[str] = []
+        q_compact = ""
+        if query:
+            q_cat, q_tokens = self.parse_query(query)
+            cat_id = cat_id or q_cat
+            q_compact = "".join(q_tokens)
+        scored = []
+        for p in self.products.values():
+            if cat_id is not None and p.category_id != cat_id:
+                continue
+            if only_available and not p.sellable:
+                continue
+            if min_price is not None and p.current_price < min_price:
+                continue
+            if max_price is not None and p.current_price > max_price:
+                continue
+            s, hits = self._match(p, q_tokens, q_compact)
+            if s > 0:
+                scored.append((s, hits, p))
+        # When some product matches by name, drop the ones matched only through
+        # their description ("Ibanez" should not return a Yamaha that mentions Ibanez).
+        if any(hits for _, hits, _ in scored):
+            scored = [x for x in scored if x[1] or not q_tokens]
+        scored.sort(key=lambda x: (-x[0], x[2].current_price))
+        return [p for _, _, p in scored]
 
     def search_products(
         self,
@@ -299,43 +398,55 @@ class Catalog:
         if category and cat_id is None:
             return {"results": [], "note": f"Categoria '{category}' não existe no catálogo.",
                     "categories": list(self.categories.values())}
-        if query and cat_id is None and len(tokens(query)) == 1:
-            # A bare category word ("violões") is a category filter, not a name search.
-            cat_id = self.resolve_category(query)
-            if cat_id is not None:
-                query = None
-        scored = []
-        for p in self.products.values():
-            if cat_id is not None and p.category_id != cat_id:
-                continue
-            if only_available and not p.sellable:
-                continue
-            if min_price is not None and p.current_price < min_price:
-                continue
-            if max_price is not None and p.current_price > max_price:
-                continue
-            s = self._score(p, query) if query else 1.0
-            if s > 0:
-                scored.append((s, p))
-        scored.sort(key=lambda sp: (-sp[0], sp[1].current_price))
-        results = [p.to_summary() for _, p in scored[:limit]]
-        out = {"total_found": len(scored), "results": results}
-        if len(scored) > limit:
-            out["note"] = f"Mostrando {limit} de {len(scored)}; refine por preço ou modelo."
-        if not scored and cat_id is not None and not any(p.category_id == cat_id for p in self.products.values()):
+        if query and cat_id is None:
+            cat_id = self.parse_query(query)[0]
+        found = self._ranked(query, cat_id, only_available, min_price, max_price)
+        out: dict = {"total_found": len(found), "results": [p.to_summary() for p in found[:limit]]}
+        if len(found) > limit:
+            out["note"] = f"Mostrando {limit} de {len(found)}; refine por preço ou modelo."
+        if not found and query and only_available:
+            # The product may exist but not be for sale (sold out, discontinued,
+            # coming soon): say so instead of "we don't have it" (policy 7.3).
+            unavailable = self._ranked(query, cat_id, False, min_price, max_price)
+            if unavailable:
+                out["results"] = [p.to_summary() for p in unavailable[:limit]]
+                out["total_found"] = 0
+                out["note"] = ("Nenhum item à venda corresponde à busca, mas estes existem no "
+                               "catálogo e NÃO estão disponíveis agora (veja availability). "
+                               "Informe o status e ofereça alternativas disponíveis.")
+                out["similar_available"] = self.alternatives(unavailable[0])
+        if not found and cat_id is not None and not any(p.category_id == cat_id for p in self.products.values()):
             out["note"] = (
                 f"A categoria {self.categories[cat_id]} existe, mas não há nenhum "
-                "instrumento cadastrado nela no momento."
+                "instrumento cadastrado nela no momento. Não ofereça itens dessa categoria."
             )
         return out
 
+    def find_products(self, name_or_id: str | int) -> list[Product]:
+        """Best matches for a product name: one item, several tied, or none."""
+        text = str(name_or_id).strip()
+        if text.isdigit():
+            p = self.products.get(int(text))
+            return [p] if p else []
+        q_cat, q_tokens = self.parse_query(text)
+        if not q_tokens:
+            return []  # only a category or filler: not a product name
+        q_compact = "".join(q_tokens)
+        scored = []
+        for p in self.products.values():
+            if q_cat is not None and p.category_id != q_cat:
+                continue
+            s, hits = self._match(p, q_tokens, q_compact)
+            if s > 0 and hits:
+                scored.append((s, p))
+        if not scored:
+            return []
+        top = max(s for s, _ in scored)
+        return [p for s, p in scored if s == top]
+
     def find_product(self, name_or_id: str | int) -> Product | None:
-        if isinstance(name_or_id, int) or str(name_or_id).strip().isdigit():
-            return self.products.get(int(name_or_id))
-        best = max(self.products.values(), key=lambda p: self._score(p, str(name_or_id)), default=None)
-        if best is None or self._score(best, str(name_or_id)) == 0:
-            return None
-        return best
+        matches = self.find_products(name_or_id)
+        return matches[0] if len(matches) == 1 else None
 
     def alternatives(self, product: Product, n: int = 3) -> list[dict]:
         pool = [p for p in self.products.values()
@@ -344,16 +455,22 @@ class Catalog:
         return [p.to_summary() for p in pool[:n]]
 
     def product_details(self, name_or_id: str | int) -> dict:
-        p = self.find_product(name_or_id)
-        if p is None:
-            return {"found": False, "note": f"Nenhum produto corresponde a '{name_or_id}'."}
+        matches = self.find_products(name_or_id)
+        if not matches:
+            return {"found": False, "note": f"Nenhum produto corresponde a '{name_or_id}'. "
+                                            "Não informe preço; ofereça buscar no catálogo."}
+        if len(matches) > 1:
+            return {"found": False, "ambiguous": True,
+                    "note": "Mais de um produto corresponde; pergunte ao cliente qual deles.",
+                    "candidates": [p.to_summary() for p in matches[:6]]}
+        p = matches[0]
         out = {"found": True, **p.to_detail()}
         if not p.sellable:
             out["similar_available"] = self.alternatives(p)
         return out
 
     def active_promotions(self) -> list[dict]:
-        promos = [p for p in self.products.values() if p.promo_percent]
+        promos = [p for p in self.products.values() if p.promo_percent and p.sellable]
         return [p.to_summary() for p in sorted(promos, key=lambda p: -p.promo_percent)]
 
     # --- orders ----------------------------------------------------------
