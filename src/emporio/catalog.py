@@ -502,7 +502,9 @@ class Catalog:
         customer = matches[0]
         orders = sorted((o for o in self.orders.values() if o.customer_id == customer.id),
                         key=lambda o: o.order_date, reverse=True)
-        return {"found": bool(orders), "customer_first_name": customer.name.split()[0],
+        if not orders:  # same answer as an unknown contact, so it does not confirm who is a customer
+            return dict(self._VERIFY_FAILED)
+        return {"found": True, "customer_first_name": customer.name.split()[0],
                 "orders": [self._order_view(o, today) for o in orders]}
 
     def _order_view(self, order: Order, today: date) -> dict:

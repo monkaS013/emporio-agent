@@ -111,6 +111,19 @@ def test_failure_message_does_not_reveal_if_order_exists(cat):
     assert missing == wrong
 
 
+def test_contact_without_orders_does_not_reveal_customer(cat):
+    """@spec:AC-07 no enumeration oracle: a customer with no orders looks like an unknown contact."""
+    no_orders = [c for c in cat.customers.values()
+                 if not any(o.customer_id == c.id for o in cat.orders.values())]
+    assert no_orders, "fixture needs a customer without orders"
+    unknown = cat.lookup_orders("(67) 90000-0000", None, date(2026, 12, 2))
+    for c in no_orders:
+        for contact in (c.phone, c.email):
+            res = cat.lookup_orders(contact, None, date(2026, 12, 2))
+            assert res == unknown
+            assert "customer_first_name" not in res
+
+
 def test_partial_phone_is_rejected(cat):
     c = cat.customers[cat.orders[8].customer_id]
     last8 = "".join(ch for ch in c.phone if ch.isdigit())[-8:]
