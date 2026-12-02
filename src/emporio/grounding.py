@@ -22,11 +22,23 @@ _EN_THOUSANDS = r"\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?"
 _AMOUNT = rf"\d{{1,3}}(?:\.\d{{3}})+(?:,\d{{1,2}})?|{_EN_THOUSANDS}|\d+(?:[.,]\d{{1,2}})?"
 _MONEY = re.compile(rf"R\$\s*({_AMOUNT})(\s*(?:mil\b|k\b))?", re.IGNORECASE)
 _NUMBER = re.compile(rf"({_AMOUNT})(\s*(?:mil\b|k\b))?", re.IGNORECASE)
+# A promise is: "vou" / "deixa eu" / "deixe-me" / "me deixa" + a lookup verb, where "ver" and
+# "olhar" only count when followed by something the store looks up (they are too common alone:
+# "deixa eu ver se entendi", "vou ver com a equipe", "vou olhar o que você precisa").
+# "vou procurar/buscar" also mean "I'll try to" in Portuguese, so they are left out.
+# consultar/verificar/checar/conferir need no object on purpose: "vou verificar com o gerente"
+# in a turn with no tool call is also an empty promise (the only way to reach the team is
+# handoff_to_human, and the prompt forbids promising it without calling it).
+_LOOKUP_OBJECT = (r"(?:(?:n[oa]s?|o|a|os|as|esse|essa|seu|sua)\s+)?"
+                  r"(?:estoque|pre[cç]os?|valor(?:es)?|sistema|disponibilidade|cat[aá]logo"
+                  r"|modelos?|pedidos?|prazos?|frete)\b|aqui\b|se\s+(?:temos|tem|h[aá]|ainda\s+tem)\b")
+_LOOK = (r"(?:(?:dar\s+uma\s+(?:olhada|olhadinha|conferida|checada|verificada)"
+         r"|consultar|verificar|checar|conferir|pesquisar)\b"
+         rf"|(?:ver|olhar)\s+(?:{_LOOKUP_OBJECT}))")
 _PROMISE = re.compile(
-    # "vou procurar/buscar" also mean "I'll try to" in Portuguese, so they are left out.
-    r"\bvou\s+(?:dar\s+uma\s+olhada|consultar|verificar|checar|conferir|pesquisar)\b"
-    r"|\b(?:deixa|deixe)\s+eu\s+(?:ver|olhar|consultar|verificar|checar|conferir)\b"
-    r"|\bI(?:'ll| will)\s+(?:check|look)\b",
+    rf"\b(?:vou|(?:deixa|deixe)\s+eu|(?:deixa|deixe)-me|me\s+deixa)\s+{_LOOK}"
+    r"|\bI(?:'ll| will)\s+(?:check|look\s+(?:it\s+)?(?:up|into)|take\s+a\s+look)\b"
+    r"|\blet\s+me\s+(?:check|look\s+(?:it\s+)?up)\b",
     re.IGNORECASE,
 )
 MAX_UNITS = 10        # "2 unidades" ... "10 unidades" of a quoted price

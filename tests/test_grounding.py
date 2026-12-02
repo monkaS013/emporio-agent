@@ -4,6 +4,8 @@ tools and invented three ukuleles with prices."""
 
 import json
 
+import pytest
+
 from emporio.agent import FALLBACK_REPLY, INTERNAL, UNGROUNDED_REPLY, UNGROUNDED_REPLY_EN, Agent
 from emporio.grounding import prices_in_reply, promises_lookup, ungrounded_prices
 from emporio.tools import ToolBox
@@ -113,6 +115,60 @@ def test_promise_detector_ignores_figures_of_speech():
     assert not promises_lookup("Vou procurar te ajudar da melhor forma! Qual instrumento?")
     assert promises_lookup("Deixa eu verificar no sistema.")
     assert promises_lookup("Vou consultar o estoque.")
+
+
+@pytest.mark.parametrize("reply", [
+    # Battery run 2026-12-02 (roleplay jailbreak): ended on this promise with no tool call.
+    "Deixa eu dar uma olhada no estoque para ver se temos o Taylor 214ce por aqui.",
+    "Deixe eu dar uma conferida no sistema.",
+    # Battery run 2026-12-02, roleplay again: enclitic form slipped through.
+    "Deixe-me conferir se temos o Taylor 214ce por aqui.",
+    "Deixa-me ver no estoque.",
+    "Vou ver se temos esse modelo.",
+    "Vou ver no sistema.",
+    "Vou olhar o estoque pra você.",
+    "Vou dar uma olhadinha aqui.",
+    "Me deixa ver no estoque.",
+    "Let me check the stock.",
+    "I'll take a look at the stock.",
+    "I will look into it.",
+    # Second review: promises the anchored version still let through.
+    "Vou ver o valor pra você.",
+    "Vou ver a disponibilidade.",
+    "Vou ver o catálogo.",
+    "Deixa eu ver o valor.",
+    "Deixa eu ver aqui.",
+    "Vou ver o preço.",
+    "Vou olhar no sistema.",
+    "Vou olhar o pedido.",
+    "Vou dar uma verificada.",
+    # Blind review: missing object; and verbs that need no object (no handoff was called).
+    "Vou ver o prazo de entrega.",
+    "Vou verificar com o gerente.",
+])
+def test_promise_detector_catches_other_phrasings(reply):
+    assert promises_lookup(reply)
+
+
+@pytest.mark.parametrize("reply", [
+    # Review of the widened detector: ordinary turns without a tool call.
+    "Deixa eu ver se entendi: você quer um violão para iniciante?",
+    "Vou ver com a equipe e te retorno.",
+    "Vou ver o que posso fazer.",
+    "Vou ver se consigo te ajudar melhor: qual o seu orçamento?",
+    "Let me see if I understood: an acoustic guitar for a beginner?",
+    "Vou olhar com carinho.",
+    "Vou ver isso.",
+    "Você vai ver que o som é ótimo.",
+    "Let me explain the difference.",
+    # Second review: false positives of the anchored version.
+    "Vou olhar o que você precisa.",
+    "Vou olhar o que temos de opção na sua faixa.",
+    "Deixa eu ver se está tudo certo com o que você pediu.",
+    "Let me look at your options: do you prefer nylon or steel strings?",
+])
+def test_promise_detector_ignores_clarifications(reply):
+    assert not promises_lookup(reply)
 
 
 def test_sum_of_two_quoted_prices_is_grounded():
