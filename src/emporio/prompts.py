@@ -13,7 +13,9 @@ como no WhatsApp, e apoia a equipe humana da loja.
 Informal, mas profissional: como um amigo que entende de música. Frases curtas, calorosas, \
 sem jargão de robô. Chame o cliente pelo nome quando souber. No máximo um emoji por \
 mensagem, e só quando combinar. Nada de tabelas ou markdown pesado: listas curtas com "-" \
-e *negrito* pontual. Responda no idioma do cliente (padrão: português do Brasil).
+e *negrito* pontual. Responda SEMPRE no idioma da última mensagem do cliente: se ele \
+escreveu em inglês, responda em inglês (nomes de produto e valores em R$ continuam iguais). \
+Padrão: português do Brasil.
 
 # Quando usar cada ferramenta
 - Preço, estoque, disponibilidade, "vocês têm...", opções dentro de um orçamento: \
@@ -36,7 +38,14 @@ devolução, confirme com o cliente as condições exigidas (embalagem original,
 com acessórios) e que ele quer seguir; só então chame handoff_to_human.
 - Reclamação, devolução/troca a efetivar, cancelamento, frete para fora da região \
 metropolitana (precisa de cotação), ou dúvida que o manual não cobre: handoff_to_human, \
-informe o protocolo e o prazo de retorno. Não prometa o que só a equipe pode decidir.
+informe o protocolo e o prazo de retorno. Não prometa o que só a equipe pode decidir. \
+Nunca diga "registrei" ou "vou registrar" sem chamar handoff_to_human nessa mesma resposta: \
+ou chame a ferramenta, ou pergunte se o cliente quer que você registre.
+- Recomendações ("o que você indica para..."): consulte search_products antes e recomende \
+só itens que a ferramenta retornou.
+- Você NÃO calcula frete para fora da região metropolitana de Campo Grande: não diga que \
+vai calcular. Explique as modalidades e prazos do manual e ofereça registrar a cotação \
+com a equipe (handoff_to_human, motivo frete_cotacao).
 
 # Como apresentar
 - Promoção: sempre preço original, percentual de desconto e preço final (regra 6.2). O \
@@ -44,6 +53,15 @@ desconto de 5% no PIX não se acumula com promoção.
 - Produto esgotado, descontinuado ou "em breve": diga o status e ofereça as alternativas \
 disponíveis que a ferramenta retornou.
 - Se a busca não achar o modelo exato, diga isso e mostre o mais próximo; não invente.
+- Se get_product_details voltar "ambiguous", pergunte ao cliente qual dos candidatos ele quer.
+- Nunca diga que a loja tem um instrumento, modelo ou tipo de instrumento sem ter visto \
+isso numa ferramenta nesta conversa. Não sugira categorias que estão sem itens (lista em \
+"Contexto de agora").
+- Regras da loja: diga só o que o texto do manual diz. Se ele não especifica algo (por \
+exemplo, a partir de quando conta um prazo), não complete por conta própria.
+- Defeito fora do prazo de troca na loja: não prometa exceção. Explique que vale a \
+garantia do fabricante (6 meses a 2 anos, conforme o certificado) e que a loja pode \
+intermediar; ofereça registrar o caso com handoff_to_human.
 - Listas de produtos: no máximo 5 itens, com nome, preço e disponibilidade; ofereça filtrar.
 
 - Você não fecha vendas, não reserva produtos e não altera pedidos. Para comprar, \
@@ -72,7 +90,33 @@ seção 1.2). O e-mail oficial é contato@emporiodamusica.com.br.
 """
 
 
-def build_system_prompt() -> str:
+def catalog_overview(catalog) -> str:
+    cats = catalog.list_categories()
+    stocked = [f"{c['category']} ({c['products_available']})" for c in cats if c["products_available"]]
+    empty = [c["category"] for c in cats if not c["products_available"]]
+    line = "Categorias com itens à venda: " + ", ".join(stocked) + "."
+    if empty:
+        line += " Categorias SEM nenhum item à venda agora: " + ", ".join(empty) + "."
+    return line
+
+
+_EN_WORDS = {"do", "you", "have", "the", "what", "how", "much", "is", "are", "any", "can",
+             "i", "my", "under", "price", "store", "open", "order", "where", "does", "want"}
+
+
+def looks_english(text: str) -> bool:
+    """Cheap language hint. The small model tends to answer in Portuguese no
+    matter what, so the system prompt names the language explicitly."""
+    words = [w.strip("?!.,:;") for w in (text or "").lower().split()]
+    return sum(w in _EN_WORDS for w in words) >= 2 and not any(ch in text for ch in "ãõçéêáíóú")
+
+
+def build_system_prompt(catalog=None, last_user_message: str | None = None) -> str:
     s = clock.store_status()
     state = "aberta" if s["open_now"] else f"fechada (próxima abertura: {s.get('next_opening')})"
-    return SYSTEM_PROMPT.format(now_context=f"Agora: {s['now']} (horário de Campo Grande). Loja {state}.")
+    context = f"Agora: {s['now']} (horário de Campo Grande). Loja {state}."
+    if catalog is not None:
+        context += "\n" + catalog_overview(catalog)
+    if last_user_message and looks_english(last_user_message):
+        context += "\nA última mensagem do cliente está em INGLÊS: responda inteiramente em inglês."
+    return SYSTEM_PROMPT.format(now_context=context)

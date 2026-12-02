@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .grounding import ungrounded_prices
 from .prompts import build_system_prompt
 from .tools import ToolBox
 
@@ -14,6 +15,9 @@ MAX_HISTORY = 40       # messages kept (older ones are dropped, oldest first)
 SESSIONS_DIR = Path(__file__).resolve().parents[2] / ".sessions"
 FALLBACK_REPLY = ("Desculpe, tive um problema para consultar o sistema agora. "
                   "Pode tentar de novo em instantes? Se preferir, a equipe atende no (67) 3341-4444.")
+UNGROUNDED_REPLY = ("Quero te passar valores certinhos, então deixa eu consultar o sistema: "
+                    "qual instrumento ou modelo você procura, e em que faixa de preço?")
+INTERNAL = "_internal"  # marks messages that live only inside one turn
 
 
 @dataclass
@@ -28,6 +32,7 @@ class Turn:
     reply: str
     tools: list[ToolTrace] = field(default_factory=list)
     model: str | None = None
+    grounding_retries: int = 0
 
 
 def _to_dict(message) -> dict:
@@ -77,16 +82,35 @@ class Agent:
         turn = Turn(reply="")
         try:
             for _ in range(MAX_STEPS):
-                messages = [{"role": "system", "content": build_system_prompt()}, *self._trimmed_history()]
+                system = build_system_prompt(self.toolbox.catalog, user_message)
+                messages = [{"role": "system", "content": system},
+                            *({k: v for k, v in m.items() if k != INTERNAL} for m in self._trimmed_history())]
                 msg = self.llm.complete(messages, self.toolbox.schemas)
                 turn.model = getattr(self.llm, "last_model", None)
                 calls = msg.tool_calls or []
                 if not calls and not (msg.content or "").strip():
                     break  # empty answer: do not store it; fallback below
-                self.history.append(_to_dict(msg))
                 if not calls:
-                    turn.reply = (msg.content or "").strip()
+                    reply = (msg.content or "").strip()
+                    bad = ungrounded_prices(reply, [m for m in self.history if not m.get(INTERNAL)])
+                    if bad and turn.grounding_retries == 0:
+                        # Prices that no tool returned: send it back once, then
+                        # drop both messages from the stored history.
+                        turn.grounding_retries += 1
+                        self.history += [
+                            {"role": "assistant", "content": reply, INTERNAL: True},
+                            {"role": "user", INTERNAL: True, "content": (
+                                "[verificação automática do sistema, não é o cliente] Sua resposta cita "
+                                f"valores que nenhuma ferramenta retornou: {sorted(bad)}. Consulte as "
+                                "ferramentas e responda de novo usando só dados retornados por elas.")},
+                        ]
+                        continue
+                    if bad:
+                        reply = UNGROUNDED_REPLY
+                    self.history.append({"role": "assistant", "content": reply})
+                    turn.reply = reply
                     break
+                self.history.append(_to_dict(msg))
                 for call in calls:
                     result = self.toolbox.call(call.function.name, call.function.arguments)
                     try:
@@ -105,11 +129,13 @@ class Agent:
                 self.history.append({"role": "assistant", "content": FALLBACK_REPLY})
         except Exception:  # provider down, quota exhausted: save a consistent history, let the caller report it
             turn.reply = FALLBACK_REPLY
+            self.history = [m for m in self.history if not m.get(INTERNAL)]
             self.history.append({"role": "assistant", "content": FALLBACK_REPLY})
             self._save()
             raise
         if not turn.reply:
             turn.reply = FALLBACK_REPLY
             self.history.append({"role": "assistant", "content": FALLBACK_REPLY})
+        self.history = [m for m in self.history if not m.get(INTERNAL)]
         self._save()
         return turn

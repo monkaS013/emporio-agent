@@ -54,6 +54,28 @@ def test_system_prompt_carries_current_time(tmp_path, monkeypatch):
     assert "domingo, 06/12/2026 10:00" in system and "fechada" in system
 
 
+def test_system_prompt_lists_empty_categories(tmp_path):
+    """@spec:AC-12 the model is told which categories have nothing to sell."""
+    llm = FakeLLM([msg("Oi!")])
+    Agent(llm, ToolBox(runtime_dir=tmp_path)).ask("oi")
+    system = llm.seen[0][0]["content"]
+    empty_part = system.split("SEM nenhum item")[1]
+    for name in ["Instrumentos de Sopro (Madeiras)", "Instrumentos de Sopro (Metais)", "Cordas Orquestrais"]:
+        assert name in empty_part
+    assert "Violões (" in system
+
+
+def test_english_message_gets_language_hint(tmp_path):
+    """@spec:AC-13 answer in the customer's language."""
+    from emporio.prompts import looks_english
+    assert looks_english("Do you have electric guitars under R$6,000?")
+    assert not looks_english("Vocês têm guitarra até 6 mil?")
+    assert not looks_english("tem a Fender Telecaster?")
+    llm = FakeLLM([msg("Yes!")])
+    Agent(llm, ToolBox(runtime_dir=tmp_path)).ask("Do you have any guitars?")
+    assert "INGLÊS" in llm.seen[0][0]["content"]
+
+
 def test_history_persists_between_sessions(tmp_path):
     """@spec:AC-11 conversation survives a restart."""
     Agent(FakeLLM([msg("Oi, Ana!")]), ToolBox(runtime_dir=tmp_path),
